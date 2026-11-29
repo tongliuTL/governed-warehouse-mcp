@@ -1,7 +1,8 @@
 name: Release
 
-# On a version tag: push the image to GitHub Container Registry, then publish the
-# server's metadata (server.json) to the official MCP Registry.
+# On a version tag: push the image to GitHub Container Registry, publish the server's
+# metadata (server.json) to the official MCP Registry, then create the GitHub Release
+# from the version's CHANGELOG section.
 on:
   push:
     tags: ["v*"]
@@ -92,3 +93,38 @@ jobs:
           tar xzf "$archive" mcp-publisher
       - run: ./mcp-publisher login github-oidc
       - run: ./mcp-publisher publish
+
+  github-release:
+    name: Create the GitHub Release
+    needs: [image, mcp-registry]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      VERSION: ${{ needs.image.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - name: Take the notes from this version's CHANGELOG section
+        run: |
+          set -euo pipefail
+          awk -v v="$VERSION" '
+            index($0, "## [" v "]") == 1 { f = 1; next }
+            /^## \[/ { f = 0 }
+            f
+          ' CHANGELOG.md | sed -e '/./,$!d' > notes.md
+          if [ ! -s notes.md ]; then
+            echo "::error::CHANGELOG.md has no section for $VERSION"
+            exit 1
+          fi
+          cat notes.md
+      - name: Create or update the release
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release edit "$TAG" --title "$TAG" --notes-file notes.md
+          else
+            gh release create "$TAG" --title "$TAG" --notes-file notes.md --verify-tag
+          fi
