@@ -16,7 +16,7 @@ Registry entry, and the third-party directories that list the server.
    git tag v0.2.2 && git push origin v0.2.2
    ```
 
-The tag starts [`.github/workflows/release.yml`](../.github/workflows/release.yml). It runs two
+The tag starts [`.github/workflows/release.yml`](../.github/workflows/release.yml). It runs three
 jobs, in order:
 
 1. **`image`** builds the `Dockerfile` for linux/amd64 and linux/arm64. It pushes
@@ -28,6 +28,9 @@ jobs, in order:
      publish the wrong image.
    - It logs in with GitHub OIDC (`mcp-publisher login github-oidc`), so no registry secret is
      stored.
+3. **`github-release`** creates the GitHub Release for the tag, with the version's
+   `CHANGELOG.md` section as the notes. It fails if that section is missing. On a rerun it
+   updates the existing release instead.
 
 To rerun a release for a tag that already exists, start the workflow by hand (**Actions > Release >
 Run workflow**) and give it the tag, for example `v0.2.1`.
