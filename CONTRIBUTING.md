@@ -89,6 +89,11 @@ uv run gwm-eval calibrate --live --model MiniMax-M3.1-Flash --min-kappa 0.6
 A rubric change is a new file (`answer_quality_v<N+1>.yaml`); keep earlier versions so their
 results stay reproducible.
 
+Label sheets live in `labels/`, one JSONL file per rater per sheet, with every row naming its
+rater (`model:<family>`, `human`, `human:<who>`; see `docs/evals.md`). Commit the CSV a rater
+filled in beside the JSONL it was imported into, as the record of what they submitted, and say
+who labelled it in `labels/README.md`. Never relabel a model's rows as a person's.
+
 A new agent case can land before it is judged: mark it `calibrated: false` and the offline run
 skips it (and says so). Remove the flag in the change that commits its verdicts. To add a case
 without touching the others' verdicts, append any data it needs after the existing rows, and
