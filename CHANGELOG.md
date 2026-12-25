@@ -41,6 +41,15 @@ All notable changes to this project are documented here. The format follows
 - The label template no longer carries the policy and case names, which gave the planted
   failure away; labels are keyed by `trajectory_id`.
 
+### Fixed
+
+- **The answer grader fails, instead of crashing, when the reference query returns no value**
+  (a stale warehouse made it `NULL` and aborted a live run in `float(None)`). It also no longer
+  passes a case unchecked when the reference query returns no rows.
+- **Tool descriptions read the same on every Python version.** 3.13 strips docstring
+  indentation and 3.11 and 3.12 do not, so the tool list differed by version and recorded
+  cassettes failed to replay on older Pythons.
+
 ## [0.2.1] - 2026-11-27
 
 ### Added
