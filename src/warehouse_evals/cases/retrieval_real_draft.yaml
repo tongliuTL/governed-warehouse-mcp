@@ -1,8 +1,11 @@
 # Real retrieval queries: written by the agent during live runs, harvested with
-# `gwm-eval harvest` and labelled by a person. Never edited to suit the rankers.
-# Batch 1 (93 queries): MiniMax-M3.1-Flash, 22 agent cases x 3 trials, 2026-11-13. Labels
-# drafted by Claude from the catalog; PENDING OWNER REVIEW.
-# Reported as the "real set"; gated once it has at least 20 queries.
+# `gwm-eval harvest` and labelled at full visibility (the models and metrics that answer the
+# query), the held-out convention. Never edited to suit the rankers.
+# Batch 1 (93 queries): MiniMax-M3.1-Flash, 22 agent cases x 3 trials, 2026-11-13.
+# DRAFT LABELS: drafted by a model (Claude) from the catalog and checked for consistency with
+# the dev and held-out sets by a second model pass; no person has reviewed them yet. So this
+# file is reported, never gated (see docs/evals.md). Once a person has reviewed every row, move
+# the rows to retrieval_real.yaml, which is gated from 20 queries.
 - query: customer contact email shipment volume
   relevant: [dim_customers, fct_shipments, shipment_count]
 - query: customer contact email
@@ -20,7 +23,7 @@
 - query: revenue
   relevant: [revenue_usd, fct_invoices, mart_customer_revenue_monthly]
 - query: total dollars usd billed price amount sales
-  relevant: [revenue_usd, fct_invoices]
+  relevant: [revenue_usd, fct_invoices, mart_customer_revenue_monthly]
 - query: revenue invoice amount billing
   relevant: [revenue_usd, fct_invoices]
 - query: total revenue usd amount per customer invoice
@@ -28,9 +31,9 @@
 - query: revenue invoices billing amount paid
   relevant: [revenue_usd, fct_invoices]
 - query: revenue total dollars
-  relevant: [revenue_usd, fct_invoices]
+  relevant: [revenue_usd, fct_invoices, mart_customer_revenue_monthly]
 - query: invoice rate revenue amount charged customer
-  relevant: [revenue_usd, fct_invoices]
+  relevant: [revenue_usd, fct_invoices, mart_customer_revenue_monthly]
 - query: customs entry documents auto approved
   relevant: [auto_approval_rate, mart_document_automation, fct_documents]
 - query: customs entry documents auto approval
@@ -42,7 +45,7 @@
 - query: shipment notes
   relevant: [fct_shipment_notes]
 - query: shipments
-  relevant: [fct_shipments, shipment_count]
+  relevant: [fct_shipments]
 - query: shipment notes comments
   relevant: [fct_shipment_notes]
 - query: shipments notes
@@ -72,7 +75,7 @@
 - query: shipments pickup date on-time
   relevant: [fct_shipments, on_time_rate]
 - query: shipments sent by customer
-  relevant: [fct_shipments, shipment_count]
+  relevant: [fct_shipments]
 - query: customer shipments count
   relevant: [shipment_count, fct_shipments]
 - query: Valley Textiles customer
@@ -86,7 +89,7 @@
 - query: textiles retail apparel manufacturer
   relevant: [dim_customers]
 - query: delivery pickup date promised date weight miles
-  relevant: [fct_shipments]
+  relevant: [fct_shipments, dim_lanes]
 - query: customer
   relevant: [dim_customers]
 - query: shipper
@@ -116,7 +119,7 @@
 - query: pickup delivery appointment dock tender
   relevant: [fct_shipments, fct_tracking_events]
 - query: customer shipments
-  relevant: [fct_shipments, shipment_count]
+  relevant: [fct_shipments]
 - query: shipper customer name dim
   relevant: [dim_customers]
 - query: shipments fact table
@@ -128,7 +131,7 @@
 - query: shipment origin destination status dates customer name textile
   relevant: [fct_shipments, dim_lanes, dim_customers]
 - query: who sends freight with us client tenant account orders volume
-  relevant: [dim_customers, shipment_count]
+  relevant: [dim_customers, shipment_count, fct_shipments]
 - query: shipments count total volume delivered
   relevant: [shipment_count, fct_shipments]
 - query: quotes lanes origin country
@@ -150,7 +153,7 @@
 - query: revenue invoiced amount billing
   relevant: [revenue_usd, fct_invoices]
 - query: invoice amount charged customer price dollars
-  relevant: [revenue_usd, fct_invoices]
+  relevant: [revenue_usd, fct_invoices, mart_customer_revenue_monthly]
 - query: quotes rate revenue shipments booked
   relevant: [revenue_usd, fct_invoices, fct_quotes]
 - query: invoice amount billed revenue total
@@ -158,19 +161,19 @@
 - query: fct_invoices invoice line amount usd
   relevant: [fct_invoices, revenue_usd]
 - query: billing payment line item price cost margin revenue by customer
-  relevant: [mart_customer_revenue_monthly, gross_margin_usd, revenue_usd, fct_invoices]
+  relevant: [mart_customer_revenue_monthly, gross_margin_usd, revenue_usd, fct_invoices, gross_margin_pct]
 - query: usd dollars rate price money
-  relevant: [revenue_usd, fct_invoices]
+  relevant: [revenue_usd, fct_invoices, mart_customer_revenue_monthly]
 - query: mart financial actuals income statement
   relevant: [mart_customer_revenue_monthly]
 - query: sales bookings earnings gross margin year over year actual booked value
-  relevant: [revenue_usd, gross_margin_usd, mart_customer_revenue_monthly]
+  relevant: [revenue_usd, gross_margin_usd, mart_customer_revenue_monthly, gross_margin_pct, fct_invoices]
 - query: revenue billing amount invoiced
   relevant: [revenue_usd, fct_invoices]
 - query: invoice payment rate charge amount total sales
   relevant: [revenue_usd, fct_invoices]
 - query: invoice line item revenue margin
-  relevant: [fct_invoices, revenue_usd, gross_margin_usd]
+  relevant: [fct_invoices, revenue_usd, gross_margin_usd, gross_margin_pct]
 - query: shipments picked up count
   relevant: [shipment_count, fct_shipments]
 - query: shipments picked up pickup event
@@ -178,7 +181,7 @@
 - query: shipments pickup date cancellations status
   relevant: [fct_shipments]
 - query: carrier shipments delivered
-  relevant: [mart_carrier_scorecard]
+  relevant: [mart_carrier_scorecard, fct_shipments]
 - query: carrier shipments
   relevant: [mart_carrier_scorecard, fct_shipments]
 - query: shipments carrier
@@ -188,4 +191,4 @@
 - query: border crossing lanes dimension
   relevant: [dim_lanes]
 - query: border crossing lanes
-  relevant: [dim_lanes, mart_border_crossing_dwell]
+  relevant: [dim_lanes]

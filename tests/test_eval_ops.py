@@ -203,3 +203,8 @@ def test_cli_harvest_writes_a_template(tmp_path: Path) -> None:
     assert cli.main(args) == 0
     assert [i["query"] for i in yaml.safe_load(template.read_text())] == ["how late are we at the border"]
     assert cli.main(["harvest"]) == 2
+
+
+def test_draft_real_set_is_never_gated() -> None:
+    assert cli._gated_sets({"dev set": 32, cli.DRAFT_SET: 93, "real set": 25}) == {"dev set", "real set"}
+    assert "real set" not in cli._gated_sets({"real set": 19})

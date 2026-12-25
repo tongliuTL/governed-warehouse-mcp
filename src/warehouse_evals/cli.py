@@ -40,6 +40,7 @@ from warehouse_mcp.synthetic import DEFAULT_SEED, build_warehouse
 HELDOUT = Path(__file__).parent / "cases" / "retrieval_heldout.yaml"
 GATES = {"reference_pass_rate": 1.0, "grader_validation": 1.0, "retrieval_recall_at_3": GATE_RECALL_AT_3}
 REAL_GATE_MIN = 20  # the real-query set is reported always, gated from this many cases
+DRAFT_SET = "real set, draft labels"  # reported, never gated
 
 
 def _context(args: argparse.Namespace) -> EvalContext:
@@ -128,6 +129,8 @@ async def _offline_report(
     sets = {"dev set": load_retrieval_cases(), "held-out set": load_retrieval_cases(HELDOUT)}
     if harvest.REAL.exists():
         sets["real set"] = load_retrieval_cases(harvest.REAL)
+    if harvest.REAL_DRAFT.exists():
+        sets[DRAFT_SET] = load_retrieval_cases(harvest.REAL_DRAFT)
     report.retrieval = {name: evaluate(ctx.catalog, items, dense) for name, items in sets.items()}
     report.dense_verdict = dense_verdict(report.retrieval)
     if report.dense_verdict:
@@ -137,8 +140,11 @@ async def _offline_report(
 
 
 def _gated_sets(sizes: dict[str, int]) -> set[str]:
-    """Retrieval sets with gates: all but a real-query set still too small to mean anything."""
-    return {name for name, n in sizes.items() if name != "real set" or n >= REAL_GATE_MIN}
+    """Retrieval sets with gates: all but a real-query set still too small to mean anything, and
+    never the draft set, whose labels no person has reviewed."""
+    return {
+        name for name, n in sizes.items() if name != DRAFT_SET and (name != "real set" or n >= REAL_GATE_MIN)
+    }
 
 
 def _absolute_gates(report: Report, sizes: dict[str, int]) -> list[str]:

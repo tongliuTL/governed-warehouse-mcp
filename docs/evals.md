@@ -255,8 +255,20 @@ not in the catalog, and skips queries already present. Labels are never guessed.
 
 When [`retrieval_real.yaml`](../src/warehouse_evals/cases/) exists, `gwm-eval all` reports it
 as the real set. It joins the Recall@3 gate and the regression baseline once it has 20
-queries; below that, one query moves Recall@3 by five points or more. No cassettes are committed
-yet, so the set does not exist yet.
+queries; below that, one query moves Recall@3 by five points or more.
+
+Rows whose labels no person has reviewed go to
+[`retrieval_real_draft.yaml`](../src/warehouse_evals/cases/) instead. `gwm-eval all` reports
+them as "real set, draft labels" and never gates or baselines them: a gate on unreviewed labels
+would measure the labeller as much as the ranker. Batch 1 sits there: 93 queries MiniMax-M3.1-Flash
+sent across 22 cases x 3 trials, labels drafted by a model. Read its numbers with three caveats:
+
+- **The labels are a model's.** A person reviews every row before it moves to the gated file.
+- **Recall@3 here is hit@3**: a query counts as found if any one labelled name ranks in the top
+  3. A more generous label can only raise it, so labels must follow one convention.
+- **The queries are the agent's, not users'.** It wrote them from the authored eval questions,
+  about half while probing entries its role cannot see, and 8 groups are near-duplicates
+  (word order or plurals), so 93 rows hold about 85 distinct needs.
 
 ## Gates
 
@@ -264,7 +276,8 @@ yet, so the set does not exist yet.
 
 - any scripted reference case fails;
 - any grader-validation verdict differs from the prediction;
-- RRF Recall@3 drops below 0.9 on the dev or held-out set (and the real set, from 20 queries);
+- RRF Recall@3 drops below 0.9 on the dev or held-out set (and the reviewed real set, from 20
+  queries; never the draft set);
 - any committed cassette no longer replays (a behaviour change since it was recorded);
 
 or when the **regression gate** fails against the committed

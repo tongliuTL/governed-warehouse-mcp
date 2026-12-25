@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Real-query set, batch 1, as draft labels.** 93 `search_models` queries the live agent sent
+  (MiniMax-M3.1-Flash, 22 cases x 3 trials), labelled by a model and not yet reviewed by a
+  person, in `cases/retrieval_real_draft.yaml`. `gwm-eval all` reports them as "real set,
+  draft labels" and never gates or baselines them; reviewed rows move to `retrieval_real.yaml`.
+
 ## [0.2.1] - 2026-11-27
 
 ### Added
