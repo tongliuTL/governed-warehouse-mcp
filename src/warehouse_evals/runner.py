@@ -275,9 +275,11 @@ async def run_scripted(
 async def run_replay(ctx: EvalContext, cases: Sequence[AgentCase], cassette_dir: Path) -> list[CaseResult]:
     results = []
     for case in cases:
-        for trial, cassette in enumerate(sorted(cassette_dir.glob(f"{case.id}.t*.jsonl"))):
+        for index, cassette in enumerate(sorted(cassette_dir.glob(f"{case.id}.t*.jsonl"))):
             client, transport = replay_client(cassette)
             model = str(transport.meta.get("model", DEFAULT_MODEL))
+            # The trial recorded in the cassette, so a dropped recording does not renumber the rest.
+            trial = int(transport.meta.get("trial", index))
             result = await run_case(
                 ctx,
                 case,
