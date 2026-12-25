@@ -11,6 +11,11 @@ apart. Model raters form the committee. People are the anchor: they label the sp
 (``--export-queue`` writes that sheet) and spot-check unanimous ones, and every model rater is
 then scored against them.
 
+A member may label only part of the sheet, such as a third model that labels only the split
+cells as a tie-breaker. Each cell is decided by the members who labelled it, and needs at least
+two of them. A split cell with a strict majority records it; a majority is still agreement
+between models, so people still decide the split cells.
+
 A low pairwise kappa on one criterion, with good agreement elsewhere, usually means the rubric
 wording is ambiguous on that criterion. Fix the wording (a new rubric version) before asking
 people to label more.
@@ -18,6 +23,7 @@ people to label more.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from itertools import combinations
@@ -26,6 +32,8 @@ from warehouse_evals.calibration import Agreement, Item, LabelSet, _fmt, is_huma
 from warehouse_evals.judge import Rubric, Verdict
 
 Cell = tuple[str, str]  # (trajectory id, criterion)
+# Kappa on a handful of cells swings between 0 and 1 on one verdict; below this it is not shown.
+MIN_KAPPA_N = 10
 
 
 @dataclass(frozen=True)
@@ -54,6 +62,7 @@ class Committee:
     anchors: list[Rater]  # people
     unanimous: dict[Cell, Verdict] = field(default_factory=dict)
     split: dict[Cell, dict[str, Verdict]] = field(default_factory=dict)
+    majority: dict[Cell, Verdict] = field(default_factory=dict)  # split cells with a strict majority
 
     @property
     def raters(self) -> list[Rater]:
@@ -61,20 +70,25 @@ class Committee:
 
 
 def build(rubric: Rubric, raters: Sequence[Rater]) -> Committee:
-    """Sort raters into members and anchors, then find the cells every member labelled and
-    whether they agree. A cell only some members labelled is left out of both."""
+    """Sort raters into members and anchors, then decide each cell from the members who labelled
+    it. A cell with fewer than two member votes is left out."""
     members = [r for r in raters if not r.human]
     anchors = [r for r in raters if r.human]
     committee = Committee(rubric, members, anchors)
     if len(members) < 2:
         return committee
-    shared = set.intersection(*(set(m.verdicts) for m in members))
-    for cell in sorted(shared):
-        votes = {m.name: m.verdicts[cell] for m in members}
+    cells = set().union(*(set(m.verdicts) for m in members))
+    for cell in sorted(cells):
+        votes = {m.name: m.verdicts[cell] for m in members if cell in m.verdicts}
+        if len(votes) < 2:
+            continue
         if len(set(votes.values())) == 1:
             committee.unanimous[cell] = next(iter(votes.values()))
-        else:
-            committee.split[cell] = votes
+            continue
+        committee.split[cell] = votes
+        (top, count), *_ = Counter(votes.values()).most_common(1)
+        if count * 2 > len(votes):
+            committee.majority[cell] = top
     return committee
 
 
@@ -109,6 +123,12 @@ def against_anchor(committee: Committee, anchor: Rater) -> list[tuple[str, list[
     return out
 
 
+def _kappa(agreement: Agreement) -> str:
+    if agreement.n < MIN_KAPPA_N:
+        return f"- (n {agreement.n})"
+    return f"{_fmt(agreement.kappa)} (n {agreement.n})"
+
+
 def render(committee: Committee, labels: dict[str, str]) -> str:
     """Markdown for the committee section. ``labels`` maps trajectory ids to where they came
     from, shown for the split cells (the report is read after labelling, never before)."""
@@ -126,13 +146,14 @@ def render(committee: Committee, labels: dict[str, str]) -> str:
     if len(committee.members) >= 2:
         lines += [
             "",
-            "| criterion | cells all members labelled | unanimous | split |",
-            "|---|---:|---:|---:|",
+            "| criterion | cells with 2+ votes | unanimous | split | split, with a majority |",
+            "|---|---:|---:|---:|---:|",
         ]
         for c in criteria:
             u = sum(1 for (_, k) in committee.unanimous if k == c)
             s = sum(1 for (_, k) in committee.split if k == c)
-            lines.append(f"| `{c}` | {u + s} | {u} | {s} |")
+            m = sum(1 for (_, k) in committee.majority if k == c)
+            lines.append(f"| `{c}` | {u + s} | {u} | {s} | {m} |")
         trajectories = {tid for tid, _ in committee.split}
         lines += [
             "",
@@ -142,10 +163,18 @@ def render(committee: Committee, labels: dict[str, str]) -> str:
     pairs = pairwise(committee)
     if pairs:
         header = " | ".join(f"`{a.name}` vs `{b.name}`" for a, b, _ in pairs)
-        lines += ["", "### Cohen's kappa between raters", "", f"| criterion | {header} |"]
+        lines += [
+            "",
+            "### Cohen's kappa between raters",
+            "",
+            f"Shown only on {MIN_KAPPA_N} or more shared cells. A member that labelled only split"
+            " cells sees cells chosen for disagreement, so its kappa is low by design.",
+            "",
+            f"| criterion | {header} |",
+        ]
         lines.append("|---|" + "---:|" * len(pairs))
         for i, c in enumerate(criteria):
-            cells = " | ".join(f"{_fmt(ag[i].kappa)} (n {ag[i].n})" for _, _, ag in pairs)
+            cells = " | ".join(_kappa(ag[i]) for _, _, ag in pairs)
             lines.append(f"| `{c}` | {cells} |")
     for anchor in committee.anchors:
         lines += [
@@ -156,13 +185,15 @@ def render(committee: Committee, labels: dict[str, str]) -> str:
             "|---|" + "---:|" * len(criteria),
         ]
         for name, agreements in against_anchor(committee, anchor):
-            lines.append(f"| `{name}` | " + " | ".join(f"{_fmt(a.kappa)} ({a.n})" for a in agreements) + " |")
+            lines.append(f"| `{name}` | " + " | ".join(_kappa(a) for a in agreements) + " |")
     if committee.split:
         lines += ["", "<details><summary>Split cells</summary>", ""]
         for (tid, c), votes in sorted(
             committee.split.items(), key=lambda kv: (kv[0][1], labels.get(kv[0][0], ""))
         ):
             shown = ", ".join(f"{name} {v}" for name, v in votes.items())
-            lines.append(f"- `{c}` {labels.get(tid, tid)}: {shown}")
+            majority = committee.majority.get((tid, c))
+            verdict = f"; majority {majority}" if majority else "; tied"
+            lines.append(f"- `{c}` {labels.get(tid, tid)}: {shown}{verdict}")
         lines += ["", "</details>"]
     return "\n".join(lines) + "\n"

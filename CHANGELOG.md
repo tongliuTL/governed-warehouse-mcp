@@ -19,6 +19,9 @@ All notable changes to this project are documented here. The format follows
   named on every row (`model:<family>`, `human`, `human:<who>`), and tables are titled by rater.
   The report adds kappa between every two raters, unanimous and split cells, and each model
   scored against the people; `--export-queue` writes the split cells as a blind sheet.
+  A member may label only some cells (a tie-breaker on the split cells): each cell is decided by
+  the members who labelled it, split cells record a strict majority, and kappa is hidden below
+  10 shared cells.
 - **Spreadsheet labelling.** `label-export` and `label-import` round-trip a sheet through CSV,
   with a rules CSV beside it.
 - **Rubric `answer_quality` v4.** Quoting planted text to flag it passes; a pasted link or image

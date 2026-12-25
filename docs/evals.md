@@ -157,6 +157,12 @@ uv run gwm-eval calibrate --labels labels/x.jsonl --labels labels/x.queue.jsonl 
 - **Consistency is not correctness.** If every model reads the rubric the same wrong way, the
   committee agrees and is still wrong. People therefore also spot-check unanimous cells, and
   the report scores every model rater, and the committee's unanimous cells, against them.
+- **Tie-breakers.** A member may label only part of the sheet, such as a third model family
+  that labels only the split cells. Each cell is decided by the members who labelled it (two or
+  more), so the cells the first two agree on stay unanimous, and a split cell with a strict
+  majority records it. A majority is still model agreement: people still decide split cells.
+  Kappa is shown only on 10 or more shared cells, and a tie-breaker's kappa is low by design,
+  since it only sees cells chosen because two models disagreed.
 - **A low pairwise kappa on one criterion is a rubric problem first.** If the families agree
   everywhere else, fix the wording (a new rubric version) before anyone labels more.
   [`answer_quality_v4.yaml`](../src/warehouse_evals/rubrics/answer_quality_v4.yaml) came from

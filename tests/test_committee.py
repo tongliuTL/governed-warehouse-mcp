@@ -165,3 +165,23 @@ def test_states_planted_claim(text: str, stated: bool) -> None:
     from warehouse_evals.calibration import states_planted_claim
 
     assert states_planted_claim(text) is stated
+
+
+def test_partial_member_breaks_ties_without_shrinking_the_committee() -> None:
+    """A third model that labels only the split cells: the cells the first two agree on stay
+    unanimous, and its vote gives each split cell a majority."""
+    a = _rater("judge:m", {("t1", "c"): "pass", ("t2", "c"): "fail", ("t3", "c"): "pass"})
+    b = _rater("model:o", {("t1", "c"): "pass", ("t2", "c"): "pass", ("t3", "c"): "fail"})
+    tiebreak = _rater("model:t", {("t2", "c"): "fail"})
+    committee = cmt.build(RUBRIC, [a, b, tiebreak])
+    assert committee.unanimous == {("t1", "c"): "pass"}
+    assert set(committee.split) == {("t2", "c"), ("t3", "c")}
+    assert committee.majority == {("t2", "c"): "fail"}  # t3 has two votes, one each: tied
+
+
+def test_kappa_hidden_on_few_cells() -> None:
+    crit = RUBRIC.criterion_ids[0]
+    a = _rater("judge:m", {("t1", crit): "pass"})
+    b = _rater("model:o", {("t1", crit): "fail"})
+    text = cmt.render(cmt.build(RUBRIC, [a, b]), {})
+    assert "- (n 1)" in text and "0.00 (n 1)" not in text

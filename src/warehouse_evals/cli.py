@@ -412,7 +412,13 @@ def _write_calibration(args: argparse.Namespace, rubric: Any, items: Any) -> dic
             "anchors": [a.name for a in committee.anchors],
             "unanimous": len(committee.unanimous),
             "split": [
-                {"trajectory_id": t, "criterion": c, "votes": v} for (t, c), v in committee.split.items()
+                {
+                    "trajectory_id": t,
+                    "criterion": c,
+                    "votes": v,
+                    "majority": committee.majority.get((t, c)),
+                }
+                for (t, c), v in committee.split.items()
             ],
         },
         "judgments": [i.judgment.to_dict() for i in items],
