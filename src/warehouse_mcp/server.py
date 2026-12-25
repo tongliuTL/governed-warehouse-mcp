@@ -11,6 +11,7 @@ Denials are returned to the agent as MCP tool errors whose text starts with a st
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import logging
 import re
@@ -47,6 +48,7 @@ from warehouse_mcp.warehouse import JsonScalar, Warehouse
 
 log = logging.getLogger(__name__)
 ResultT = TypeVar("ResultT", bound=BaseModel)
+_Fn = TypeVar("_Fn", bound=Callable[..., Any])
 
 INSTRUCTIONS = """\
 Governed, read-only access to a freight logistics warehouse (synthetic data).
@@ -355,7 +357,13 @@ class GovernedWarehouse:
         mcp = MCPServer("governed-warehouse", instructions=INSTRUCTIONS, version=__version__, **server_kwargs)
         default_limit = min(50, self.config.max_rows)
 
-        @mcp.tool()
+        def tool(fn: _Fn) -> _Fn:
+            # Python 3.13 strips docstring indentation at compile time and earlier versions do
+            # not, so a raw __doc__ gives each version different tool descriptions (and breaks
+            # cassette replay, which fingerprints the tool list). cleandoc gives one text.
+            return mcp.tool(description=inspect.cleandoc(fn.__doc__ or ""))(fn)
+
+        @tool
         async def search_models(
             query: Annotated[
                 str,
@@ -374,7 +382,7 @@ class GovernedWarehouse:
                 lambda p, r: self.search(p, query, limit, r),
             )
 
-        @mcp.tool()
+        @tool
         async def describe_model(
             name: Annotated[str, Field(description="Exact model name, e.g. 'fct_shipments'.")],
         ) -> ModelInfo:
@@ -384,13 +392,13 @@ class GovernedWarehouse:
                 "describe_model", {"name": name}, resolver, lambda p, r: self.describe(p, name)
             )
 
-        @mcp.tool()
+        @tool
         async def list_metrics() -> MetricList:
             """List the governed metrics you can query, with their definitions, base model, time
             column and the dimensions each metric can be grouped or filtered by."""
             return await self._governed("list_metrics", {}, resolver, lambda p, r: self.metrics(p))
 
-        @mcp.tool()
+        @tool
         async def query_metric(
             metric: Annotated[str, Field(description="Metric name from list_metrics, e.g. 'on_time_rate'.")],
             group_by: Annotated[
@@ -443,7 +451,7 @@ class GovernedWarehouse:
 
             return await self._governed("query_metric", args, resolver, run)
 
-        @mcp.tool()
+        @tool
         async def run_sql(
             sql: Annotated[
                 str,
