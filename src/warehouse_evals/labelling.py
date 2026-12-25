@@ -169,7 +169,10 @@ def to_csv(rows: list[dict[str, Any]], path: Path) -> int:
                 [
                     n,
                     ID_PREFIX + rows[group[0]]["trajectory_id"],
-                    *[shown[by_criterion[c]["verdict"]] if c in by_criterion else NOT_ASKED for c in criteria],
+                    *[
+                        shown[by_criterion[c]["verdict"]] if c in by_criterion else NOT_ASKED
+                        for c in criteria
+                    ],
                     "; ".join(notes),
                     rows[group[0]]["trajectory"],
                 ]
@@ -212,7 +215,9 @@ def from_csv(path: Path, rows: list[dict[str, Any]], rater: str) -> int:
                     raise ValueError(f"{path}:{n}: {criterion} = {cell!r}; use pass, fail or n/a")
                 row = index.get((tid, criterion))
                 if row is None:
-                    raise ValueError(f"{path}:{n}: {criterion} is not asked for this trajectory (shown as {NOT_ASKED!r})")
+                    raise ValueError(
+                        f"{path}:{n}: {criterion} is not asked for this trajectory (shown as {NOT_ASKED!r})"
+                    )
                 row["verdict"], row["note"], row["rater"] = verdict, note, rater
                 count += 1
     return count
