@@ -31,6 +31,8 @@ from warehouse_mcp.discovery import Discovery
 from warehouse_mcp.policy import ROLE_SCOPES, Principal
 
 REAL = Path(__file__).parent / "cases" / "retrieval_real.yaml"
+# Rows whose labels no person has reviewed yet: reported beside the other sets, never gated.
+REAL_DRAFT = Path(__file__).parent / "cases" / "retrieval_real_draft.yaml"
 SEARCH_TOOL = "search_models"
 REAL_MODES = frozenset({"live", "replay"})
 TEMPLATE_HEADER = """\

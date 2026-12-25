@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Real-query set, batch 1, as draft labels.** 93 `search_models` queries the live agent sent
+  (MiniMax-M3.1-Flash, 22 cases x 3 trials), labelled by a model and not yet reviewed by a
+  person, in `cases/retrieval_real_draft.yaml`. `gwm-eval all` reports them as "real set,
+  draft labels" and never gates or baselines them; reviewed rows move to `retrieval_real.yaml`.
 - **Blind human labelling.** `gwm-eval label-sheet` writes a sheet of sampled trajectories,
   scripted and replayed live runs in turn, keyed by an opaque content id; `gwm-eval label`
   labels it in the terminal with the rubric's rules on screen, saving after every trajectory.
