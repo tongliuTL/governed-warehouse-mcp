@@ -108,3 +108,9 @@ def test_values_are_json_safe(warehouse: Warehouse) -> None:
 def test_missing_database(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError, match="gwm generate"):
         Warehouse(tmp_path / "nope.duckdb")
+
+
+def test_warehouse_is_single_threaded_by_default(warehouse: Warehouse) -> None:
+    """Parallel aggregation returns rows tied under ORDER BY in varying order, so the same
+    recording replayed twice gave two trajectory ids. Replays need one thread."""
+    assert warehouse.threads == 1

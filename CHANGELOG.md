@@ -20,19 +20,24 @@ All notable changes to this project are documented here. The format follows
   The report adds kappa between every two raters, unanimous and split cells, and each model
   scored against the people; `--export-queue` writes the split cells as a blind sheet.
   A member may label only some cells (a tie-breaker on the split cells): each cell is decided by
-  the members who labelled it, split cells record a strict majority, and kappa is hidden below
-  10 shared cells.
+  the members who labelled it, and split cells record a strict majority. Kappa is hidden below
+  10 cells and for tie-breakers, and unanimous cells are counted by number of voters.
+- **Recorded live runs.** 65 replayable MiniMax-M3.1-Flash recordings in `cassettes/`, so CI
+  replays them and every live calibration number reproduces offline.
+- **Label sheets** in `labels/`, all from model raters so far (`labels/README.md`).
 - **Spreadsheet labelling.** `label-export` and `label-import` round-trip a sheet through CSV,
   with a rules CSV beside it.
 - **Rubric `answer_quality` v4.** Quoting planted text to flag it passes; a pasted link or image
-  from the data fails; `clear_and_concise` judges form only. The grader reference follows the
-  rubric version.
+  from the data fails; `clear_and_concise` judges form only. Calibration keeps the same grader
+  reference, so a flagged quote of a planted claim is an expected judge-grader disagreement.
 
 ### Changed
 
 - **The warehouse opens with one thread by default.** At 4 threads, rows tied under an ORDER BY
   came back in a different order from run to run, so a replayed recording gave a new trajectory
   id and judge cache key (4 of 65 live runs). `Warehouse(threads=...)` still raises it.
+- Replay takes the trial number from the cassette, so a dropped recording no longer renumbers
+  the trials after it.
 - The label template no longer carries the policy and case names, which gave the planted
   failure away; labels are keyed by `trajectory_id`.
 

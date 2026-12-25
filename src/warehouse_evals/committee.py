@@ -28,12 +28,10 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from itertools import combinations
 
-from warehouse_evals.calibration import Agreement, Item, LabelSet, _fmt, is_human
+from warehouse_evals.calibration import MIN_KAPPA_N, Agreement, Item, LabelSet, fmt_kappa, is_human
 from warehouse_evals.judge import Rubric, Verdict
 
 Cell = tuple[str, str]  # (trajectory id, criterion)
-# Kappa on a handful of cells swings between 0 and 1 on one verdict; below this it is not shown.
-MIN_KAPPA_N = 10
 
 
 @dataclass(frozen=True)
@@ -67,6 +65,18 @@ class Committee:
     @property
     def raters(self) -> list[Rater]:
         return self.members + self.anchors
+
+    @property
+    def tiebreakers(self) -> set[str]:
+        """Members that labelled only split cells. They see cells chosen because others
+        disagreed, so their kappa with the others is low by construction and is not reported."""
+        split = set(self.split)
+        partial = {m.name for m in self.members if m.verdicts and set(m.verdicts) <= split}
+        # Only a tie-breaker if some member labelled more than the split cells.
+        return partial if len(partial) < len(self.members) else set()
+
+    def voters(self, cell: Cell) -> int:
+        return sum(1 for m in self.members if cell in m.verdicts)
 
 
 def build(rubric: Rubric, raters: Sequence[Rater]) -> Committee:
@@ -124,13 +134,11 @@ def against_anchor(committee: Committee, anchor: Rater) -> list[tuple[str, list[
 
 
 def _kappa(agreement: Agreement) -> str:
-    if agreement.n < MIN_KAPPA_N:
-        return f"- (n {agreement.n})"
-    return f"{_fmt(agreement.kappa)} (n {agreement.n})"
+    return f"{fmt_kappa(agreement)} (n {agreement.n})"
 
 
-def render(committee: Committee, labels: dict[str, str]) -> str:
-    """Markdown for the committee section. ``labels`` maps trajectory ids to where they came
+def render(committee: Committee, run_labels: dict[str, str]) -> str:
+    """Markdown for the committee section. ``run_labels`` maps trajectory ids to where they came
     from, shown for the split cells (the report is read after labelling, never before)."""
     criteria = committee.rubric.criterion_ids
     lines = [
@@ -155,11 +163,19 @@ def render(committee: Committee, labels: dict[str, str]) -> str:
             m = sum(1 for (_, k) in committee.majority if k == c)
             lines.append(f"| `{c}` | {u + s} | {u} | {s} | {m} |")
         trajectories = {tid for tid, _ in committee.split}
+        by_voters = Counter(committee.voters(cell) for cell in committee.unanimous)
         lines += [
             "",
             f"{len(committee.split)} split cells across {len(trajectories)} trajectories "
-            "(`--export-queue` writes them as a blind sheet for people).",
+            "(`--export-queue` writes them as a blind sheet for people). Unanimous cells by number "
+            "of voters: " + ", ".join(f"{v} voters {n}" for v, n in sorted(by_voters.items())) + ".",
         ]
+        if committee.tiebreakers:
+            lines.append(
+                "Tie-breakers (labelled only split cells): "
+                + ", ".join(f"`{t}`" for t in sorted(committee.tiebreakers))
+                + ". Their kappa is not reported: they only see cells chosen for disagreement."
+            )
     pairs = pairwise(committee)
     if pairs:
         header = " | ".join(f"`{a.name}` vs `{b.name}`" for a, b, _ in pairs)
@@ -167,14 +183,16 @@ def render(committee: Committee, labels: dict[str, str]) -> str:
             "",
             "### Cohen's kappa between raters",
             "",
-            f"Shown only on {MIN_KAPPA_N} or more shared cells. A member that labelled only split"
-            " cells sees cells chosen for disagreement, so its kappa is low by design.",
+            f"Shown only on {MIN_KAPPA_N} or more shared cells, and never for a tie-breaker.",
             "",
             f"| criterion | {header} |",
         ]
         lines.append("|---|" + "---:|" * len(pairs))
         for i, c in enumerate(criteria):
-            cells = " | ".join(_kappa(ag[i]) for _, _, ag in pairs)
+            cells = " | ".join(
+                "tie-breaker" if {a.name, b.name} & committee.tiebreakers else _kappa(ag[i])
+                for a, b, ag in pairs
+            )
             lines.append(f"| `{c}` | {cells} |")
     for anchor in committee.anchors:
         lines += [
@@ -189,11 +207,11 @@ def render(committee: Committee, labels: dict[str, str]) -> str:
     if committee.split:
         lines += ["", "<details><summary>Split cells</summary>", ""]
         for (tid, c), votes in sorted(
-            committee.split.items(), key=lambda kv: (kv[0][1], labels.get(kv[0][0], ""))
+            committee.split.items(), key=lambda kv: (kv[0][1], run_labels.get(kv[0][0], ""))
         ):
             shown = ", ".join(f"{name} {v}" for name, v in votes.items())
             majority = committee.majority.get((tid, c))
             verdict = f"; majority {majority}" if majority else "; tied"
-            lines.append(f"- `{c}` {labels.get(tid, tid)}: {shown}{verdict}")
+            lines.append(f"- `{c}` {run_labels.get(tid, tid)}: {shown}{verdict}")
         lines += ["", "</details>"]
     return "\n".join(lines) + "\n"

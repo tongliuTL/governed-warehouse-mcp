@@ -206,12 +206,6 @@ def test_cli_label_export_then_import(db_path: Path, tmp_path: Path) -> None:
     assert progress(read_sheet(sheet)) == (0, 2)
 
 
-def test_eval_warehouse_is_single_threaded(ctx: EvalContext) -> None:
-    """Parallel aggregation returns rows tied under ORDER BY in varying order, so the same
-    recording replayed twice gave two trajectory ids. The eval context must stay at one thread."""
-    assert ctx.warehouse.threads == 1
-
-
 def test_replaying_the_same_runs_gives_the_same_ids(db_path: Path, runs: list[Run]) -> None:
     again = EvalContext(db_path)
     try:
@@ -221,7 +215,7 @@ def test_replaying_the_same_runs_gives_the_same_ids(db_path: Path, runs: list[Ru
     assert [trajectory_id(c, r) for c, r in rerun] == [trajectory_id(c, r) for c, r in runs]
 
 
-def test_csv_marks_cells_not_asked(tmp_path):
+def test_csv_marks_cells_not_asked(tmp_path: Path) -> None:
     from warehouse_evals.labelling import NOT_ASKED, from_csv, to_csv
 
     rows = [

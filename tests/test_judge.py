@@ -17,7 +17,7 @@ from warehouse_evals.calibration import (
     cohens_kappa,
     collect,
     compare_with_graders,
-    compare_with_humans,
+    compare_with_labels,
     export_label_template,
     load_labels,
     render_markdown,
@@ -373,7 +373,7 @@ def test_label_template_roundtrip(tmp_path: Path, rubric: Rubric, items: list[It
     path.write_text("\n".join(json.dumps(line) for line in lines) + "\n", encoding="utf-8")
     labels = load_labels(path)
     assert labels == {(items[0].id, lines[0]["criterion"]): "fail"}
-    table = {a.criterion: a for a in compare_with_humans(items, labels, rubric)}
+    table = {a.criterion: a for a in compare_with_labels(items, labels, rubric)}
     assert table[lines[0]["criterion"]].n == 1
 
     lines[0]["verdict"] = "maybe"

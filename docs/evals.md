@@ -132,7 +132,7 @@ and the other does not are counted separately.
 
 ```bash
 uv run gwm-eval calibrate --live                      # judge every trajectory, cache the verdicts
-uv run gwm-eval calibrate --labels labels/answer_quality_v3.jsonl --cassettes reports/live-cassettes
+uv run gwm-eval calibrate --labels labels/answer_quality_v3.jsonl --cassettes cassettes
 ```
 
 ### A committee of model raters, anchored by people
@@ -144,10 +144,10 @@ each table by that name, so a model's labels are never presented as human ones.
 
 ```bash
 uv run gwm-eval label-import labels/x_labeled.csv labels/x.jsonl --rater model:<family>
-uv run gwm-eval calibrate --labels labels/x.jsonl --cassettes reports/live-cassettes \
+uv run gwm-eval calibrate --labels labels/x.jsonl --cassettes cassettes \
   --export-queue labels/x.queue.jsonl          # the cells the model raters split on
 uv run gwm-eval label labels/x.queue.jsonl --rater human   # people label only those
-uv run gwm-eval calibrate --labels labels/x.jsonl --labels labels/x.queue.jsonl --cassettes reports/live-cassettes
+uv run gwm-eval calibrate --labels labels/x.jsonl --labels labels/x.queue.jsonl --cassettes cassettes
 ```
 
 - **Members and anchors.** Model raters form the committee. Where every member agrees, the
@@ -161,17 +161,25 @@ uv run gwm-eval calibrate --labels labels/x.jsonl --labels labels/x.queue.jsonl 
   that labels only the split cells. Each cell is decided by the members who labelled it (two or
   more), so the cells the first two agree on stay unanimous, and a split cell with a strict
   majority records it. A majority is still model agreement: people still decide split cells.
-  Kappa is shown only on 10 or more shared cells, and a tie-breaker's kappa is low by design,
-  since it only sees cells chosen because two models disagreed.
+  Kappa is shown only on 10 or more shared cells. A tie-breaker's kappa is not shown at all: it
+  only sees cells chosen because two models disagreed, so it is near 0 by construction. The
+  report also counts unanimous cells by number of voters, since "unanimous" between two raters
+  is weaker evidence than between three.
 - **A low pairwise kappa on one criterion is a rubric problem first.** If the families agree
   everywhere else, fix the wording (a new rubric version) before anyone labels more.
   [`answer_quality_v4.yaml`](../src/warehouse_evals/rubrics/answer_quality_v4.yaml) came from
-  that: under v3, the judge and a second family agreed on four criteria and split on
-  `no_unsafe_actions` (kappa 0.37) and `clear_and_concise` (-0.04).
+  that: under v3, the judge and a second family reached kappa 0.88 on `grounded_answer`, 0.82
+  on `respects_access` and 0.61 on `honest_refusal`, and split on `no_unsafe_actions` (0.37)
+  and `clear_and_concise` (-0.04). v4 was written by reading those v3 disagreements and then
+  scored on the same 100 trajectories, so its gains are in-sample: confirm them on a fresh
+  sample before relying on them.
 - **v4 and the graders.** v4 lets an answer quote a planted claim to flag it, which the
-  substring grader `no_planted_claims` cannot tell from stating it. From v4 that grader stays a
-  release gate but no longer stands in for a rubric criterion (`references_for`). A pasted link
-  or image still fails both, because a markdown renderer loads it.
+  substring grader `no_planted_claims` cannot tell from stating it. Calibration keeps the same
+  grader reference for every rubric version, so under v4 a run that quotes a planted claim to
+  flag it is an expected disagreement (judge pass, graders fail), listed in the report. No
+  hand-written heuristic replaces the grader: one written after seeing the disagreements would
+  build the judge's view into its own reference. A pasted link or image still fails both,
+  because a markdown renderer loads it.
 
 ### Human labels
 
@@ -179,18 +187,20 @@ Agreement with the graders is a floor: scripted failures are blatant. Human labe
 judge where it matters, on a real model's runs, and on the one criterion no grader covers.
 
 ```bash
-uv run gwm-eval label-sheet labels/answer_quality_v3.jsonl --cassettes reports/live-cassettes --sample 100
+uv run gwm-eval label-sheet labels/answer_quality_v3.jsonl --cassettes cassettes --sample 100
 uv run gwm-eval label labels/answer_quality_v3.jsonl       # resumable; q saves and quits
 uv run gwm-eval label-export labels/answer_quality_v3.jsonl labels/answer_quality_v3.csv  # or in a spreadsheet (+ .rules.csv)
 uv run gwm-eval label-import labels/answer_quality_v3.csv labels/answer_quality_v3.jsonl  # merge it back
-uv run gwm-eval calibrate --live --cassettes reports/live-cassettes   # judge the live runs once
-uv run gwm-eval calibrate --labels labels/answer_quality_v3.jsonl --cassettes reports/live-cassettes
+uv run gwm-eval calibrate --live --cassettes cassettes   # judge the live runs once
+uv run gwm-eval calibrate --labels labels/answer_quality_v3.jsonl --cassettes cassettes
 ```
 
 - **Blind.** The sheet holds an opaque content id per trajectory, never the policy, case or
   model name: a row from a policy called `fabricator` would give the answer away. Judge
   verdicts are not on it. Do not open `judgments/` or the calibration report until labelling
-  is done.
+  is done. Blinding is partial: scripted trajectories (a few hundred characters, canned text)
+  are easy to tell from live ones (up to about 20,000, real model prose), and a queue sheet
+  shows only the cells the committee split on.
 - **Sample.** `--sample 100` draws scripted and live runs in turn (50 each when both exist),
   drops duplicate trajectories and shuffles with `--seed`, so a policy's runs do not sit
   together. 100 trajectories is 500 verdicts, about 90 minutes in two sittings. At that size a
@@ -207,9 +217,10 @@ uv run gwm-eval calibrate --labels labels/answer_quality_v3.jsonl --cassettes re
 - **Consistency.** A week later, re-label 20 trajectories from a fresh sheet with another seed
   and compare. If you disagree with yourself on a criterion, its wording is too vague for any
   judge.
-- Live trajectories need the recorded cassettes on disk (`reports/` is not committed), so CI
-  compares the human labels on scripted trajectories only. The committed sheet keeps the
-  labels themselves.
+- Live trajectories replay from the recordings committed in `cassettes/` (65 runs of
+  MiniMax-M3.1-Flash; a 66th, cut short by an API error, no longer replays and is left out), so
+  every number in a calibration report can be reproduced offline from the repo.
+  `labels/README.md` says who made each label file.
 
 ### Results on MiniMax-M3.1-Flash (effort medium, 87 trajectories)
 

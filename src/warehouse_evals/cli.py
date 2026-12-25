@@ -329,16 +329,17 @@ def _write_calibration(args: argparse.Namespace, rubric: Any, items: Any) -> dic
     """Compare the judge with the graders and each label file, write the report. None on bad labels."""
     from warehouse_evals import committee as cmt
     from warehouse_evals.calibration import (
-        compare_graders_with_humans,
+        GRADER_CHECK,
+        compare_graders_with_labels,
         compare_with_graders,
-        compare_with_humans,
+        compare_with_labels,
         export_label_template,
         load_label_set,
         render_markdown,
         sample_runs,
     )
 
-    tables = {"deterministic graders": compare_with_graders(items, rubric)}
+    tables = {"deterministic graders": compare_with_graders(items)}
     try:
         label_sets = [load_label_set(path) for path in args.labels or []]
     except ValueError as exc:
@@ -349,8 +350,8 @@ def _write_calibration(args: argparse.Namespace, rubric: Any, items: Any) -> dic
         return None
     runs = [(i.case, i.result) for i in items]
     for ls in label_sets:
-        tables[ls.rater] = compare_with_humans(items, ls.labels, rubric, reference=ls.rater)
-        tables[f"{ls.rater} (grader check)"] = compare_graders_with_humans(runs, ls.labels, rubric, ls.rater)
+        tables[ls.rater] = compare_with_labels(items, ls.labels, rubric, reference=ls.rater)
+        tables[ls.rater + GRADER_CHECK] = compare_graders_with_labels(runs, ls.labels, ls.rater)
         matched = {(i.id, c) for i in items for c in rubric.criterion_ids} & ls.labels.keys()
         print(
             f"{ls.rater}: {len(matched)} of {len(ls.labels)} labels match a judged trajectory",
@@ -554,7 +555,11 @@ def _add_calibration_parsers(sub: Any) -> None:
     p_label = sub.add_parser("label", help="label a sheet in the terminal, one trajectory at a time")
     p_label.add_argument("sheet", type=Path)
     p_label.add_argument("--rubric", default=DEFAULT_RUBRIC)
-    p_label.add_argument("--rater", default="human", help="human (default) or human:<who>")
+    p_label.add_argument(
+        "--rater",
+        default="human",
+        help="who is labelling: human (default) or human:<who>; model:<family> for a model",
+    )
     p_label.set_defaults(func=_label)
     p_exp = sub.add_parser("label-export", help="a labelling sheet as CSV, one row per trajectory")
     p_exp.add_argument("sheet", type=Path)
