@@ -3,6 +3,8 @@
 [![CI](https://github.com/tongliuTL/governed-warehouse-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/tongliuTL/governed-warehouse-mcp/actions/workflows/ci.yml)
 ![Python 3.11 to 3.13](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
+[![governed-warehouse-mcp MCP server – quality and maintenance score on Glama](https://glama.ai/mcp/servers/tongliuTL/governed-warehouse-mcp/badges/score.svg)](https://glama.ai/mcp/servers/tongliuTL/governed-warehouse-mcp)
+[![Governed Warehouse MCP on mcprush](https://mcprush.com/badge/governed-warehouse-mcp/score.svg)](https://mcprush.com/to/governed-warehouse-mcp?ref=badge)
 
 A governed [Model Context Protocol](https://modelcontextprotocol.io) server that lets AI agents
 answer questions from an analytical warehouse. Agents cannot write to the warehouse, read data
@@ -231,6 +233,11 @@ token's scopes. `/healthz` and `/readyz` answer without a token and return no da
 
 The [Dockerfile](Dockerfile) builds a small image that serves Streamable HTTP as a non-root user.
 The synthetic warehouse is baked in at `/data`, and the server needs only a public key at `/keys`:
+
+A prebuilt image is published for each release as `ghcr.io/tongliutl/governed-warehouse-mcp`
+(linux/amd64 and linux/arm64), and the server is listed in the
+[MCP Registry](https://registry.modelcontextprotocol.io) as
+`io.github.tongliuTL/governed-warehouse-mcp`. To build it yourself:
 
 ```bash
 docker build -t governed-warehouse-mcp .
@@ -501,7 +508,8 @@ Dockerfile                multi-stage image: non-root, read-only root filesystem
 
 The design follows a production system I built for a logistics data platform. This repository
 is a from-scratch reimplementation. No code, schema or data from that system is used, and all
-data here is synthetic.
+data here is synthetic. The case study behind it, covering the decisions and results, is at
+[tongliu.md/work/data-access](https://tongliu.md/work/data-access/).
 
 ## License
 
