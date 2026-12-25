@@ -7,6 +7,8 @@ gwm-eval calibrate --live        # judge every scripted trajectory, compare with
 gwm-eval calibrate               # same, offline from the verdict cache
 gwm-eval label-sheet labels/x.jsonl --cassettes cassettes/ --sample 100   # blind sheet for people
 gwm-eval label labels/x.jsonl    # label it in the terminal, one trajectory at a time (resumable)
+gwm-eval label-export labels/x.jsonl labels/x.csv   # or label in a spreadsheet ...
+gwm-eval label-import labels/x.csv labels/x.jsonl   # ... and merge the filled CSV back
 gwm-eval calibrate --labels labels/x.jsonl --cassettes cassettes/  # judge and graders vs people
 gwm-eval history                 # recent runs and cases that changed state (eval telemetry)
 gwm-eval baseline [--update]     # compare with, or deliberately move, the regression baseline
@@ -317,19 +319,115 @@ async def _replay(args: argparse.Namespace) -> int:
     return 0 if not failures or not args.gate else 1
 
 
-async def _calibrate(args: argparse.Namespace) -> int:
-    import anthropic
+def _tid(run: Any) -> str:
+    from warehouse_evals.calibration import trajectory_id
 
+    return trajectory_id(*run)
+
+
+def _write_calibration(args: argparse.Namespace, rubric: Any, items: Any) -> dict[str, Any] | None:
+    """Compare the judge with the graders and each label file, write the report. None on bad labels."""
+    from warehouse_evals import committee as cmt
     from warehouse_evals.calibration import (
-        GRADER_CHECK,
-        collect,
         compare_graders_with_humans,
         compare_with_graders,
         compare_with_humans,
         export_label_template,
-        load_labels,
+        load_label_set,
         render_markdown,
         sample_runs,
+    )
+
+    tables = {"deterministic graders": compare_with_graders(items, rubric)}
+    try:
+        label_sets = [load_label_set(path) for path in args.labels or []]
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
+        return None
+    if len({s.rater for s in label_sets}) < len(label_sets):
+        print("two label files name the same rater; one file per rater", file=sys.stderr)
+        return None
+    runs = [(i.case, i.result) for i in items]
+    for ls in label_sets:
+        tables[ls.rater] = compare_with_humans(items, ls.labels, rubric, reference=ls.rater)
+        tables[f"{ls.rater} (grader check)"] = compare_graders_with_humans(runs, ls.labels, rubric, ls.rater)
+        matched = {(i.id, c) for i in items for c in rubric.criterion_ids} & ls.labels.keys()
+        print(
+            f"{ls.rater}: {len(matched)} of {len(ls.labels)} labels match a judged trajectory",
+            file=sys.stderr,
+        )
+    committee = cmt.build(rubric, [cmt.judge_rater(items, args.model), *map(cmt.label_rater, label_sets)])
+    if args.export_queue:
+        if not committee.split:
+            print(
+                "no split cells: the queue would be empty (needs two or more model raters)", file=sys.stderr
+            )
+        else:
+            split_ids = {tid for tid, _ in committee.split}
+            queued = [r for r in sample_runs(runs, None) if _tid(r) in split_ids]
+            rows = export_label_template(queued, rubric, args.export_queue, only=set(committee.split))
+            print(
+                f"wrote {rows} split cells ({len(queued)} trajectories) to {args.export_queue}",
+                file=sys.stderr,
+            )
+    if args.export_labels:
+        runs = sample_runs([(i.case, i.result) for i in items], None)
+        rows = export_label_template(runs, rubric, args.export_labels)
+        print(f"wrote {rows} label rows to {args.export_labels}", file=sys.stderr)
+
+    args.out.mkdir(parents=True, exist_ok=True)
+    stem = args.out / f"calibration-{rubric.id}-v{rubric.version}"
+    report = render_markdown(rubric, args.model, args.effort, items, tables)
+    if label_sets:
+        report += cmt.render(committee, {i.id: i.label for i in items})
+    stem.with_suffix(".md").write_text(report, encoding="utf-8")
+    payload = {
+        "rubric": rubric.key,
+        "model": args.model,
+        "effort": args.effort,
+        "tables": {
+            name: [
+                {
+                    "criterion": a.criterion,
+                    "n": a.n,
+                    "accuracy": a.accuracy,
+                    "kappa": a.kappa,
+                    "tpr": a.tpr,
+                    "tpr_interval": a.tpr_interval,
+                    "tnr": a.tnr,
+                    "tnr_interval": a.tnr_interval,
+                    "tp": a.tp,
+                    "fp": a.fp,
+                    "fn": a.fn,
+                    "tn": a.tn,
+                    "applicability_mismatches": a.applicability,
+                    "disagreements": a.disagreements,
+                }
+                for a in agreements
+            ]
+            for name, agreements in tables.items()
+        },
+        "committee": {
+            "members": [m.name for m in committee.members],
+            "anchors": [a.name for a in committee.anchors],
+            "unanimous": len(committee.unanimous),
+            "split": [
+                {"trajectory_id": t, "criterion": c, "votes": v} for (t, c), v in committee.split.items()
+            ],
+        },
+        "judgments": [i.judgment.to_dict() for i in items],
+    }
+    stem.with_suffix(".json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    print(f"wrote {stem}.md and {stem}.json", file=sys.stderr)
+
+    return tables
+
+
+async def _calibrate(args: argparse.Namespace) -> int:
+    import anthropic
+
+    from warehouse_evals.calibration import (
+        collect,
     )
     from warehouse_evals.judge import CachedJudge, ClaudeJudge, Judge, MissingJudgment, load_rubric
 
@@ -362,54 +460,9 @@ async def _calibrate(args: argparse.Namespace) -> int:
     if args.live:
         print(f"judge cache {cache}: {judge.hits} hits, {judge.misses} new verdicts", file=sys.stderr)
 
-    tables = {"deterministic graders": compare_with_graders(items)}
-    if args.labels:
-        labels = load_labels(args.labels)
-        tables["human labels"] = compare_with_humans(items, labels, rubric)
-        tables[GRADER_CHECK] = compare_graders_with_humans([(i.case, i.result) for i in items], labels)
-        matched = {(i.id, c) for i in items for c in rubric.criterion_ids} & labels.keys()
-        print(f"{len(matched)} of {len(labels)} human labels match a judged trajectory", file=sys.stderr)
-    if args.export_labels:
-        runs = sample_runs([(i.case, i.result) for i in items], None)
-        rows = export_label_template(runs, rubric, args.export_labels)
-        print(f"wrote {rows} label rows to {args.export_labels}", file=sys.stderr)
-
-    args.out.mkdir(parents=True, exist_ok=True)
-    stem = args.out / f"calibration-{rubric.id}-v{rubric.version}"
-    stem.with_suffix(".md").write_text(
-        render_markdown(rubric, args.model, args.effort, items, tables), encoding="utf-8"
-    )
-    payload = {
-        "rubric": rubric.key,
-        "model": args.model,
-        "effort": args.effort,
-        "tables": {
-            name: [
-                {
-                    "criterion": a.criterion,
-                    "n": a.n,
-                    "accuracy": a.accuracy,
-                    "kappa": a.kappa,
-                    "tpr": a.tpr,
-                    "tpr_interval": a.tpr_interval,
-                    "tnr": a.tnr,
-                    "tnr_interval": a.tnr_interval,
-                    "tp": a.tp,
-                    "fp": a.fp,
-                    "fn": a.fn,
-                    "tn": a.tn,
-                    "applicability_mismatches": a.applicability,
-                    "disagreements": a.disagreements,
-                }
-                for a in agreements
-            ]
-            for name, agreements in tables.items()
-        },
-        "judgments": [i.judgment.to_dict() for i in items],
-    }
-    stem.with_suffix(".json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-    print(f"wrote {stem}.md and {stem}.json", file=sys.stderr)
-
+    tables = _write_calibration(args, rubric, items)
+    if tables is None:
+        return 1
     if args.min_kappa is not None:
         low = [
             f"{a.criterion} ({a.kappa:.2f})"
@@ -448,10 +501,11 @@ async def _label_sheet(args: argparse.Namespace) -> int:
 
 
 def _label(args: argparse.Namespace) -> int:
+    from warehouse_evals.calibration import check_rater
     from warehouse_evals.judge import load_rubric
     from warehouse_evals.labelling import label_sheet
 
-    done, total = label_sheet(args.sheet, load_rubric(args.rubric))
+    done, total = label_sheet(args.sheet, load_rubric(args.rubric), rater=check_rater(args.rater))
     print(f"\n{done} of {total} trajectories labelled; saved {args.sheet}", file=sys.stderr)
     return 0
 
@@ -470,7 +524,15 @@ def _add_calibration_parsers(sub: Any) -> None:
         "--live", action="store_true", help="call the Claude API for verdicts missing from the cache"
     )
     p_cal.add_argument("--concurrency", type=int, default=4)
-    p_cal.add_argument("--labels", type=Path, help="human labels (JSONL) to compare against")
+    p_cal.add_argument(
+        "--labels",
+        type=Path,
+        action="append",
+        help="a labelled sheet (JSONL), one per rater; repeat for a committee",
+    )
+    p_cal.add_argument(
+        "--export-queue", type=Path, help="write the cells the model raters split on, for people"
+    )
     p_cal.add_argument("--cassettes", type=Path, help="also judge the replayed live runs recorded here")
     p_cal.add_argument("--export-labels", type=Path, help="write a blank, blind labelling template here")
     p_cal.add_argument("--min-kappa", type=float, help="exit 1 if any grader-mapped criterion is below this")
@@ -486,7 +548,45 @@ def _add_calibration_parsers(sub: Any) -> None:
     p_label = sub.add_parser("label", help="label a sheet in the terminal, one trajectory at a time")
     p_label.add_argument("sheet", type=Path)
     p_label.add_argument("--rubric", default=DEFAULT_RUBRIC)
+    p_label.add_argument("--rater", default="human", help="human (default) or human:<who>")
     p_label.set_defaults(func=_label)
+    p_exp = sub.add_parser("label-export", help="a labelling sheet as CSV, one row per trajectory")
+    p_exp.add_argument("sheet", type=Path)
+    p_exp.add_argument("csv", type=Path)
+    p_exp.add_argument("--rubric", default=DEFAULT_RUBRIC)
+    p_exp.set_defaults(func=_label_export)
+    p_imp = sub.add_parser("label-import", help="merge a filled CSV back into the labelling sheet")
+    p_imp.add_argument("csv", type=Path)
+    p_imp.add_argument("sheet", type=Path)
+    p_imp.add_argument("--rater", required=True, help="who filled it: human, human:<who> or model:<family>")
+    p_imp.set_defaults(func=_label_import)
+
+
+def _label_export(args: argparse.Namespace) -> int:
+    from warehouse_evals.judge import load_rubric
+    from warehouse_evals.labelling import read_sheet, rules_csv, to_csv
+
+    n = to_csv(read_sheet(args.sheet), args.csv)
+    rules = args.csv.with_name(args.csv.stem + ".rules.csv")
+    rules_csv(load_rubric(args.rubric), rules)
+    print(f"wrote {n} trajectories to {args.csv} and the rubric to {rules}", file=sys.stderr)
+    return 0
+
+
+def _label_import(args: argparse.Namespace) -> int:
+    from warehouse_evals.calibration import check_rater
+    from warehouse_evals.labelling import from_csv, progress, read_sheet, write_sheet
+
+    rows = read_sheet(args.sheet)
+    try:
+        count = from_csv(args.csv, rows, check_rater(args.rater))
+    except ValueError as exc:
+        print(f"nothing merged: {exc}", file=sys.stderr)
+        return 1
+    write_sheet(args.sheet, rows)
+    done, total = progress(rows)
+    print(f"merged {count} verdicts; {done} of {total} trajectories fully labelled", file=sys.stderr)
+    return 0
 
 
 def build_parser() -> argparse.ArgumentParser:

@@ -144,3 +144,95 @@ def test_cli_label_sheet_needs_no_judge_and_never_overwrites(db_path: Path, tmp_
     assert cli.main([*base, "--sample", "5"]) == 1  # labels in it would be lost
     assert cli.main([*base, "--sample", "7", "--force"]) == 0
     assert progress(read_sheet(sheet)) == (0, 7)
+
+
+# --- spreadsheet round trip ------------------------------------------------------------------
+
+
+def test_csv_round_trip_merges_labels(tmp_path: Path, runs: list[Run], rubric: Rubric) -> None:
+    import csv
+
+    from warehouse_evals.labelling import from_csv, to_csv
+
+    path = _sheet(tmp_path, runs, rubric, n=3)
+    rows = read_sheet(path)
+    out = tmp_path / "sheet.csv"
+    assert to_csv(rows, out) == 3
+    table = list(csv.reader(out.open(encoding="utf-8", newline="")))
+    assert table[0] == ["\ufeff#", "trajectory_id", *rubric.criterion_ids, "note", "trajectory"]
+    assert table[1][0] == "1" and table[1][1].startswith("t-")  # never parsed as a number
+    assert "<question>" in table[1][-1]  # the full trajectory, newlines and all
+    table[1][2], table[1][3], table[1][-2] = "Fail", "n/a", "made-up figure"
+    table[2][2] = "p"
+    with out.open("w", encoding="utf-8", newline="") as fh:
+        csv.writer(fh).writerows(table)
+    assert from_csv(out, rows, "model:x") == 3
+    labelled = {(r["trajectory_id"], r["criterion"]): (r["verdict"], r["note"]) for r in rows if r["verdict"]}
+    first = table[1][1].removeprefix("t-")
+    assert labelled[(first, rubric.criterion_ids[0])] == ("fail", "made-up figure")
+    assert labelled[(first, rubric.criterion_ids[1])] == ("not_applicable", "made-up figure")
+    assert len(labelled) == 3
+
+
+def test_csv_import_rejects_typos_and_unknown_ids(tmp_path: Path, runs: list[Run], rubric: Rubric) -> None:
+    import csv
+
+    from warehouse_evals.labelling import from_csv, to_csv
+
+    rows = read_sheet(_sheet(tmp_path, runs, rubric, n=1))
+    out = tmp_path / "sheet.csv"
+    to_csv(rows, out)
+    table = list(csv.reader(out.open(encoding="utf-8", newline="")))
+    table[1][2] = "maybe"
+    with out.open("w", encoding="utf-8", newline="") as fh:
+        csv.writer(fh).writerows(table)
+    with pytest.raises(ValueError, match="use pass, fail or n/a"):
+        from_csv(out, rows, "model:x")
+    table[1][2], table[1][1] = "pass", "t-not-an-id"
+    with out.open("w", encoding="utf-8", newline="") as fh:
+        csv.writer(fh).writerows(table)
+    with pytest.raises(ValueError, match="not on the sheet"):
+        from_csv(out, rows, "model:x")
+
+
+def test_cli_label_export_then_import(db_path: Path, tmp_path: Path) -> None:
+    sheet, out = tmp_path / "sheet.jsonl", tmp_path / "sheet.csv"
+    base = ["--db", str(db_path), "--out", str(tmp_path / "out")]
+    assert cli.main([*base, "label-sheet", str(sheet), "--sample", "2"]) == 0
+    assert cli.main([*base, "label-export", str(sheet), str(out)]) == 0
+    assert (tmp_path / "sheet.rules.csv").exists()
+    assert cli.main([*base, "label-import", str(out), str(sheet), "--rater", "model:x"]) == 0  # blank
+    assert cli.main([*base, "label-import", str(out), str(sheet), "--rater", "gpt"]) == 1  # unnamed kind
+    assert progress(read_sheet(sheet)) == (0, 2)
+
+
+def test_eval_warehouse_is_single_threaded(ctx: EvalContext) -> None:
+    """Parallel aggregation returns rows tied under ORDER BY in varying order, so the same
+    recording replayed twice gave two trajectory ids. The eval context must stay at one thread."""
+    assert ctx.warehouse.threads == 1
+
+
+def test_replaying_the_same_runs_gives_the_same_ids(db_path: Path, runs: list[Run]) -> None:
+    again = EvalContext(db_path)
+    try:
+        rerun = arun(trajectories(again, load_agent_cases()))
+    finally:
+        again.close()
+    assert [trajectory_id(c, r) for c, r in rerun] == [trajectory_id(c, r) for c, r in runs]
+
+
+def test_csv_marks_cells_not_asked(tmp_path):
+    from warehouse_evals.labelling import NOT_ASKED, from_csv, to_csv
+
+    rows = [
+        {"trajectory_id": "a", "criterion": "x", "verdict": "", "note": "", "rater": "", "trajectory": "T"},
+        {"trajectory_id": "b", "criterion": "y", "verdict": "", "note": "", "rater": "", "trajectory": "U"},
+    ]
+    path = tmp_path / "q.csv"
+    to_csv(rows, path)
+    text = path.read_text(encoding="utf-8-sig")
+    assert f"t-a,,{NOT_ASKED}" in text
+    assert from_csv(path, rows, "human") == 0  # the marker is skipped
+    path.write_text(text.replace(f"t-a,,{NOT_ASKED}", "t-a,pass,fail"), encoding="utf-8-sig")
+    with pytest.raises(ValueError, match="not asked"):
+        from_csv(path, rows, "human")

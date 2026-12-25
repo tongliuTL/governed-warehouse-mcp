@@ -15,9 +15,21 @@ All notable changes to this project are documented here. The format follows
   the live runs.
 - **TPR and TNR with Wilson 95% intervals** in every calibration table, fail as the positive
   class.
+- **A committee of raters.** `calibrate --labels` takes one file per rater, repeated. Raters are
+  named on every row (`model:<family>`, `human`, `human:<who>`), and tables are titled by rater.
+  The report adds kappa between every two raters, unanimous and split cells, and each model
+  scored against the people; `--export-queue` writes the split cells as a blind sheet.
+- **Spreadsheet labelling.** `label-export` and `label-import` round-trip a sheet through CSV,
+  with a rules CSV beside it.
+- **Rubric `answer_quality` v4.** Quoting planted text to flag it passes; a pasted link or image
+  from the data fails; `clear_and_concise` judges form only. The grader reference follows the
+  rubric version.
 
 ### Changed
 
+- **The warehouse opens with one thread by default.** At 4 threads, rows tied under an ORDER BY
+  came back in a different order from run to run, so a replayed recording gave a new trajectory
+  id and judge cache key (4 of 65 live runs). `Warehouse(threads=...)` still raises it.
 - The label template no longer carries the policy and case names, which gave the planted
   failure away; labels are keyed by `trajectory_id`.
 

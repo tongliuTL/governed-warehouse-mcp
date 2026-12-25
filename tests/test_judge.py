@@ -387,7 +387,7 @@ def test_label_sheet_is_blind_to_policy_and_case(tmp_path: Path, rubric: Rubric,
     path = tmp_path / "labels.jsonl"
     export_label_template([(i.case, i.result) for i in items], rubric, path)
     rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
-    assert set(rows[0]) == {"trajectory_id", "criterion", "verdict", "note", "trajectory"}
+    assert set(rows[0]) == {"trajectory_id", "criterion", "verdict", "rater", "note", "trajectory"}
     keys_and_ids = " ".join(f"{r['trajectory_id']} {r['criterion']}" for r in rows)
     for name in {i.result.policy for i in items} | {i.case.id for i in items}:
         assert name not in keys_and_ids
@@ -414,7 +414,7 @@ def test_cli_calibrate_offline(
     assert labels.exists()
     rows = [json.loads(line) for line in labels.read_text(encoding="utf-8").splitlines()]
     for row in rows:  # a labeller who agrees with the graders everywhere, "pass" where none applies
-        row["verdict"] = "pass"
+        row["verdict"], row["rater"] = "pass", "human"
     by_id = {i.id: i for i in items}
     for row in rows:
         fn = REFERENCE.get(row["criterion"])
@@ -424,10 +424,11 @@ def test_cli_calibrate_offline(
     labels.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
     assert cli.main([*base, "--labels", str(labels)]) == 0
     payload = json.loads((out / "calibration-answer_quality-v3.json").read_text(encoding="utf-8"))
-    assert all(row["kappa"] == 1.0 for row in payload["tables"]["human labels"] if row["n"])
-    assert all(row["kappa"] == 1.0 for row in payload["tables"]["human labels (grader check)"])
+    assert all(row["kappa"] == 1.0 for row in payload["tables"]["human"] if row["n"])
+    assert all(row["kappa"] == 1.0 for row in payload["tables"]["human (grader check)"])
     report = (out / "calibration-answer_quality-v3.md").read_text(encoding="utf-8")
-    assert "## Judge vs human labels" in report and "## Graders vs human labels" in report
+    assert "## Judge vs human" in report and "## Graders vs human" in report
+    assert "## Committee" in report and payload["committee"]["anchors"] == ["human"]
 
 
 def test_render_markdown_lists_disagreements(rubric: Rubric, items: list[Item]) -> None:

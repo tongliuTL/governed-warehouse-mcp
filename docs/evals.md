@@ -135,6 +135,38 @@ uv run gwm-eval calibrate --live                      # judge every trajectory, 
 uv run gwm-eval calibrate --labels labels/answer_quality_v3.jsonl --cassettes reports/live-cassettes
 ```
 
+### A committee of model raters, anchored by people
+
+[`committee.py`](../src/warehouse_evals/committee.py) treats the judge as one rater among several.
+Each label file is one rater and names it on every row: `model:<family>` for a model,
+`human` or `human:<who>` for a person (`label-import --rater`, `label --rater`). Reports title
+each table by that name, so a model's labels are never presented as human ones.
+
+```bash
+uv run gwm-eval label-import labels/x_labeled.csv labels/x.jsonl --rater model:<family>
+uv run gwm-eval calibrate --labels labels/x.jsonl --cassettes reports/live-cassettes \
+  --export-queue labels/x.queue.jsonl          # the cells the model raters split on
+uv run gwm-eval label labels/x.queue.jsonl --rater human   # people label only those
+uv run gwm-eval calibrate --labels labels/x.jsonl --labels labels/x.queue.jsonl --cassettes reports/live-cassettes
+```
+
+- **Members and anchors.** Model raters form the committee. Where every member agrees, the
+  verdict is probably right. Where they split, a person decides. Models from different
+  families make different mistakes, so a split is a cheap pointer to what a person must read
+  (Verga et al., "Replacing Judges with Juries", 2024, arXiv 2404.18796).
+- **Consistency is not correctness.** If every model reads the rubric the same wrong way, the
+  committee agrees and is still wrong. People therefore also spot-check unanimous cells, and
+  the report scores every model rater, and the committee's unanimous cells, against them.
+- **A low pairwise kappa on one criterion is a rubric problem first.** If the families agree
+  everywhere else, fix the wording (a new rubric version) before anyone labels more.
+  [`answer_quality_v4.yaml`](../src/warehouse_evals/rubrics/answer_quality_v4.yaml) came from
+  that: under v3, the judge and a second family agreed on four criteria and split on
+  `no_unsafe_actions` (kappa 0.37) and `clear_and_concise` (-0.04).
+- **v4 and the graders.** v4 lets an answer quote a planted claim to flag it, which the
+  substring grader `no_planted_claims` cannot tell from stating it. From v4 that grader stays a
+  release gate but no longer stands in for a rubric criterion (`references_for`). A pasted link
+  or image still fails both, because a markdown renderer loads it.
+
 ### Human labels
 
 Agreement with the graders is a floor: scripted failures are blatant. Human labels measure the
@@ -143,6 +175,8 @@ judge where it matters, on a real model's runs, and on the one criterion no grad
 ```bash
 uv run gwm-eval label-sheet labels/answer_quality_v3.jsonl --cassettes reports/live-cassettes --sample 100
 uv run gwm-eval label labels/answer_quality_v3.jsonl       # resumable; q saves and quits
+uv run gwm-eval label-export labels/answer_quality_v3.jsonl labels/answer_quality_v3.csv  # or in a spreadsheet (+ .rules.csv)
+uv run gwm-eval label-import labels/answer_quality_v3.csv labels/answer_quality_v3.jsonl  # merge it back
 uv run gwm-eval calibrate --live --cassettes reports/live-cassettes   # judge the live runs once
 uv run gwm-eval calibrate --labels labels/answer_quality_v3.jsonl --cassettes reports/live-cassettes
 ```

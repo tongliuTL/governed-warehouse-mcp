@@ -77,6 +77,10 @@ class EvalContext:
     ) -> None:
         self.catalog = catalog or load_catalog()
         self.config = config or ServerConfig()
+        # Single-threaded (the Warehouse default), so a replay re-executes each tool call to the
+        # same rows in the same order. At 4 threads, tied rows under an agent's ORDER BY came back
+        # in a different order on each replay, which changed the trajectory id and the judge's
+        # cache key for the same recording (4 of 65 live runs).
         self.warehouse = Warehouse(db, timeout_s=self.config.query_timeout_s)
         # Every PII value in the warehouse, from whatever columns the catalog marks as PII.
         self.pii_values = [
