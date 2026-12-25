@@ -348,9 +348,10 @@ both, so the server uses it. An optional dense ranker joins the fusion as a thir
 noise on the held-out set, so it stays off by default. The full report is in [docs/eval-report.md](docs/eval-report.md),
 and every CI run uploads a fresh one.
 
-Live model results are not committed yet because they need an API key. To add them, run
-`gwm-eval live --record cassettes/` and commit `cassettes/`. CI then replays the recordings and
-adds a "replayed live runs" section to the report.
+Live runs of MiniMax-M3.1-Flash (22 cases, 3 trials, 65 replayable recordings) are committed in
+`cassettes/`. CI replays them and adds a "replayed live runs" section to the report; a
+recording that no longer replays fails the gate, while the model's own mistakes are reported,
+not gated. To refresh them, run `gwm-eval live --record cassettes/` and commit `cassettes/`.
 
 ### Tracing live runs with Langfuse
 

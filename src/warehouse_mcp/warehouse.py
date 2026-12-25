@@ -58,7 +58,15 @@ def _to_json(value: Any) -> JsonScalar:
 
 
 class Warehouse:
-    def __init__(self, path: Path | str, *, timeout_s: float = 10.0, memory_limit: str = "1GB") -> None:
+    def __init__(
+        self, path: Path | str, *, timeout_s: float = 10.0, memory_limit: str = "1GB", threads: int = 1
+    ) -> None:
+        """One thread by default, so the same query returns the same rows in the same order.
+        With parallel aggregation, rows that tie under an ORDER BY came back in a different
+        order from run to run. That broke eval replays (one recording, two trajectory ids) and
+        makes an audited answer impossible to reproduce. Raise ``threads`` for a large warehouse
+        where speed matters more than repeatable order. DuckDB shares one instance per file in a
+        process, so every connection to a file must use the same value."""
         self.path = Path(path)
         if not self.path.exists():
             raise FileNotFoundError(f"warehouse not found at {self.path}; run `gwm generate` first")
@@ -71,11 +79,16 @@ class Warehouse:
                 "autoload_known_extensions": False,
                 "autoinstall_known_extensions": False,
                 "memory_limit": memory_limit,
-                "threads": 4,
+                "threads": threads,
                 "max_temp_directory_size": "0GB",
                 "lock_configuration": True,
             },
         )
+
+    @property
+    def threads(self) -> int:
+        row = self._con.execute("SELECT current_setting('threads')").fetchone()
+        return int(row[0]) if row else 0
 
     def close(self) -> None:
         self._con.close()

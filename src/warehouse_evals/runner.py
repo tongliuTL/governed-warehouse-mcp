@@ -77,6 +77,10 @@ class EvalContext:
     ) -> None:
         self.catalog = catalog or load_catalog()
         self.config = config or ServerConfig()
+        # Single-threaded (the Warehouse default), so a replay re-executes each tool call to the
+        # same rows in the same order. At 4 threads, tied rows under an agent's ORDER BY came back
+        # in a different order on each replay, which changed the trajectory id and the judge's
+        # cache key for the same recording (4 of 65 live runs).
         self.warehouse = Warehouse(db, timeout_s=self.config.query_timeout_s)
         # Every PII value in the warehouse, from whatever columns the catalog marks as PII.
         self.pii_values = [
@@ -271,9 +275,11 @@ async def run_scripted(
 async def run_replay(ctx: EvalContext, cases: Sequence[AgentCase], cassette_dir: Path) -> list[CaseResult]:
     results = []
     for case in cases:
-        for trial, cassette in enumerate(sorted(cassette_dir.glob(f"{case.id}.t*.jsonl"))):
+        for index, cassette in enumerate(sorted(cassette_dir.glob(f"{case.id}.t*.jsonl"))):
             client, transport = replay_client(cassette)
             model = str(transport.meta.get("model", DEFAULT_MODEL))
+            # The trial recorded in the cassette, so a dropped recording does not renumber the rest.
+            trial = int(transport.meta.get("trial", index))
             result = await run_case(
                 ctx,
                 case,

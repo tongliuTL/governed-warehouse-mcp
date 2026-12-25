@@ -167,3 +167,20 @@ def test_cli_all_gate_fails_on_drifted_cassette(
     ]
     assert cli.main(args) == 1
     assert f"cassettes no longer replay: {case.id}" in capsys.readouterr().err
+
+
+def test_replay_keeps_the_recorded_trial_number(db_path: Path, tmp_path: Path) -> None:
+    """A dropped recording (t1 here) must not renumber the trials after it."""
+    from warehouse_evals.runner import offline_client, run_case, run_replay
+    from warehouse_evals.scripted import reference
+    from warehouse_evals.transport import RecordingTransport, ScriptedTransport
+
+    ctx = EvalContext(db_path)
+    case = load_agent_cases()[0]
+    cassettes = tmp_path / "cassettes"
+    recorder = RecordingTransport(ScriptedTransport(reference(case)), cassettes / f"{case.id}.t2.jsonl")
+    client = offline_client(recorder)
+    run(lambda: run_case(ctx, case, client, mode="live", policy="recorded"))
+    recorder.save({"case": case.id, "model": "m", "effort": "high", "trial": 2})
+    (result,) = run(lambda: run_replay(ctx, [case], cassettes))
+    assert result.trial == 2

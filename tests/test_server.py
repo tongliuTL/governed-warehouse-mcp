@@ -43,6 +43,8 @@ def test_tool_surface(governed: GovernedWarehouse, analyst: Principal) -> None:
             f"{tool.name} needs an agent-facing description"
         )
         assert tool.output_schema, f"{tool.name} should declare structured output"
+        # The same text on every Python version: 3.13 dedents docstrings, earlier ones do not.
+        assert not any(line.startswith(" ") for line in tool.description.splitlines()), tool.name
     query_metric = next(t for t in tools if t.name == "query_metric")
     assert query_metric.input_schema["required"] == ["metric"]
     assert json.loads(resource.contents[0].text)["version"] == governed.catalog.version
