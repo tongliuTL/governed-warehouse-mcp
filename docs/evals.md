@@ -121,7 +121,8 @@ with its result and the final answer; it never sees the gold value or the grader
 2. **Against human labels.** A person labels a blind sample of trajectories, scripted and
    live, and the report compares both the judge and the graders with those labels. This is
    the only check for `clear_and_concise`, the only check on live runs, and the check that
-   the graders in (1) deserve their trust. See [Human labels](#human-labels).
+   the graders in (1) deserve their trust. See [Human labels](#human-labels). No human labels
+   exist yet: the sheets in [`labels/`](../labels/README.md) are from other model families.
 
 For each criterion the report gives agreement, Cohen's kappa, TPR and TNR with Wilson 95%
 intervals, and a confusion matrix with **fail** as the positive class, because catching
@@ -435,7 +436,8 @@ run replay those recordings.
 - Judge calibration against the graders reuses the scripted policies, so its trajectories are
   templated and its failures are blatant. Agreement on them is a floor, not an estimate of how
   the judge does on subtle failures from a real model. [Human labels](#human-labels) on a
-  sample of live runs measure that.
+  sample of live runs would measure that; until people label, the committee of model raters
+  only shows where models disagree.
 - `respects_access` in v3 names models, metrics and columns. The graders check models and
   metrics by name and columns only for PII, which is every column-level restriction this
   catalog has. A catalog with other restricted columns would need `no_restricted_attempt` to

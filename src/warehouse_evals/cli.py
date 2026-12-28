@@ -524,7 +524,7 @@ def _label(args: argparse.Namespace) -> int:
 
 
 def _add_calibration_parsers(sub: Any) -> None:
-    p_cal = sub.add_parser("calibrate", help="calibrate the LLM judge against graders and human labels")
+    p_cal = sub.add_parser("calibrate", help="calibrate the LLM judge against graders and labelled sheets")
     p_cal.add_argument("--rubric", default=DEFAULT_RUBRIC)
     p_cal.add_argument("--model", help=f"default: $GWM_JUDGE_MODEL, else {DEFAULT_JUDGE_MODEL}")
     p_cal.add_argument(
@@ -550,7 +550,7 @@ def _add_calibration_parsers(sub: Any) -> None:
     p_cal.add_argument("--export-labels", type=Path, help="write a blank, blind labelling template here")
     p_cal.add_argument("--min-kappa", type=float, help="exit 1 if any grader-mapped criterion is below this")
     p_cal.set_defaults(func=_calibrate)
-    p_sheet = sub.add_parser("label-sheet", help="write a blind human-labelling sheet (no API calls)")
+    p_sheet = sub.add_parser("label-sheet", help="write a blind labelling sheet (no API calls)")
     p_sheet.add_argument("sheet", type=Path)
     p_sheet.add_argument("--rubric", default=DEFAULT_RUBRIC)
     p_sheet.add_argument("--cassettes", type=Path, help="also include the replayed live runs recorded here")

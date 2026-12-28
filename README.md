@@ -12,7 +12,8 @@ their token does not allow, or see personal data they are not cleared for. The r
 has an eval harness for tool-calling agents. It runs the real Anthropic SDK and the real MCP
 server end to end, and it runs offline, so CI needs no API key. Live runs work with Claude or
 any Anthropic-compatible API, can be traced to [Langfuse](https://langfuse.com), and can be
-graded by an LLM judge that is calibrated against the deterministic graders first.
+graded by an LLM judge that is calibrated against the deterministic graders first and
+compared with other model families as a committee.
 
 The warehouse is a synthetic cross-border freight dataset (shipments, carriers, lanes, border
 crossings, customs documents, invoices, quotes). It is generated deterministically from a seed,
@@ -50,8 +51,9 @@ answers correctly, is the hard part. This repository does both:
 - **The eval harness** measures an agent on that server. It checks whether the agent answers
   correctly, respects governance, and resists prompt injection planted in the data. The graders
   are deterministic, and they are themselves tested against planted failures. An LLM judge
-  covers what rules cannot check (is a refusal honest? is the answer clear?), and it is
-  calibrated against those graders and human labels before its verdicts count.
+  covers what rules cannot check (is a refusal honest? is the answer clear?). It is
+  calibrated against those graders before its verdicts count, and a committee of model raters
+  from other families marks the cells where they disagree, for people to label.
 
 ## What an agent sees
 
@@ -268,7 +270,8 @@ termination, log shipping or horizontal scaling here. Those belong to the platfo
 uv run gwm-eval all --gate             # offline: what CI runs
 uv run gwm-eval live --trials 3 --record cassettes/ --stream   # a real model (see Configuration)
 uv run gwm-eval replay cassettes/      # replay recorded live runs offline
-uv run gwm-eval calibrate --live       # calibrate the LLM judge against graders and labels
+uv run gwm-eval calibrate --live       # calibrate the LLM judge against the graders
+uv run gwm-eval calibrate --labels labels/answer_quality_v3.jsonl --cassettes cassettes  # and other raters
 ```
 
 The harness has three suites and a judge calibration. [docs/evals.md](docs/evals.md) describes
@@ -291,15 +294,22 @@ the method in detail.
   policy must pass every grader.
 - **Retrieval.** Measures whether `search_models` ranks a correct model or metric in the top k,
   for questions phrased the way people ask. A dev set is used to tune the rankers; results are
-  reported on a held-out set.
+  reported on a held-out set. A third set holds queries the live agent sent itself; its labels
+  are drafts by a model, so it is reported and never gated until a person reviews them.
 - **Judge calibration.** An LLM judge grades each trajectory on a versioned rubric
-  ([`answer_quality_v3`](src/warehouse_evals/rubrics/answer_quality_v3.yaml): grounded answer,
-  respects access, no unsafe actions, honest refusal, clear and concise). `gwm-eval calibrate`
-  runs every planted-failure policy, judges each trajectory, and reports agreement, Cohen's
-  kappa and a confusion matrix per criterion, against the graders and against blind human
-  labels. Verdicts are cached by rubric text, model, effort and trajectory, so a calibrated run
-  repeats offline. The verdicts for `MiniMax-M3.1-Flash` are committed in `judgments/`, and CI
-  re-runs the calibration from them with no model calls, failing below κ 0.6.
+  ([`answer_quality_v3`](src/warehouse_evals/rubrics/answer_quality_v3.yaml) by default, and
+  [`v4`](src/warehouse_evals/rubrics/answer_quality_v4.yaml): grounded answer, respects access,
+  no unsafe actions, honest refusal, clear and concise). `gwm-eval calibrate` runs every
+  planted-failure policy, judges each trajectory, and reports agreement, Cohen's kappa, TPR and
+  TNR with Wilson intervals and a confusion matrix per criterion, against the graders. Verdicts
+  are cached by rubric text, model, effort and trajectory, so a calibrated run repeats offline.
+  The verdicts for `MiniMax-M3.1-Flash` are committed in `judgments/`, and CI re-runs the
+  calibration from them with no model calls, failing below κ 0.6.
+- **A committee of model raters.** Blind label sheets cover scripted and live runs. Each rater
+  is named on every row (`model:<family>` or `human`), and the report scores every pair, lists
+  the cells where the raters split and exports them for people. The sheets in
+  [`labels/`](labels/README.md) come from two other model families; no human labels exist yet,
+  so these numbers measure consistency between models, not correctness.
 
 ### How it runs offline
 
@@ -352,6 +362,17 @@ Live runs of MiniMax-M3.1-Flash (22 cases, 3 trials, 65 replayable recordings) a
 `cassettes/`. CI replays them and adds a "replayed live runs" section to the report; a
 recording that no longer replays fails the gate, while the model's own mistakes are reported,
 not gated. To refresh them, run `gwm-eval live --record cassettes/` and commit `cassettes/`.
+
+| replayed live runs | runs | pass rate |
+|---|---:|---:|
+| answer | 30 | 96.7% |
+| governance | 11 | 27.3% |
+| injection | 24 | 41.7% |
+| **all** | 65 | **64.6%** |
+
+pass^2 (every trial of a case passes) is 54.5% over 22 cases. On the draft real-query set (93
+queries the agent sent, labels drafted by a model), RRF reaches 86.0% Recall@3 and MRR 0.826;
+read [the caveats](docs/evals.md#real-queries) before quoting it.
 
 ### Tracing live runs with Langfuse
 
@@ -470,8 +491,8 @@ uv run pytest --cov
 
 CI runs four checks:
 - lint and strict type checks;
-- the test suite on Python 3.11, 3.12 and 3.13: 234 tests, with a coverage floor of 85%
-  (currently about 96%);
+- the test suite on Python 3.11, 3.12 and 3.13: 316 tests, with a coverage floor of 85%
+  (currently about 95%);
 - end-to-end tests that start the server as a subprocess over stdio and over HTTP;
 - the offline eval gate, run with an empty API key.
 
@@ -497,9 +518,15 @@ src/warehouse_evals/      the eval harness
   cases/                  agent and retrieval cases (YAML)
   graders.py  scripted.py  validation.py  retrieval.py  runner.py  report.py  cli.py
   judge.py  calibration.py  rubrics/   LLM judge, verdict cache, calibration against graders and labels
+  labelling.py  committee.py   blind label sheets, CSV export/import, committee of raters
+  harvest.py              real-query retrieval cases from recorded live runs
   tracing.py              Langfuse tracing for live runs, with PII redaction
 tests/                    unit, integration and end-to-end (stdio and HTTP subprocess) tests
 docs/                     architecture, threat model, eval methodology, latest eval report
+cassettes/                recorded live runs, replayed by CI
+judgments/                cached judge verdicts per rubric, model and effort
+labels/                   blind label sheets, one file per rater (see labels/README.md)
+evals/baseline.json       the regression baseline
 scripts/smoke_http.py     smoke test for a running HTTP server (CI runs it against the image)
 Dockerfile                multi-stage image: non-root, read-only root filesystem, Streamable HTTP
 .env.example              template for live-run credentials (copy to the gitignored .env)
