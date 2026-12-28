@@ -44,6 +44,11 @@ All notable changes to this project are documented here. The format follows
   the trials after it.
 - The label template no longer carries the policy and case names, which gave the planted
   failure away; labels are keyed by `trajectory_id`.
+- **Docs refreshed after the labelling work.** The README covers the committee of model
+  raters, rubric v4, the draft real-query set and the replayed live-run results, and no longer
+  implies human labels exist. `docs/eval-report.md` is regenerated, CLI help no longer says
+  "human" for sheets any rater can fill, and the repository layout lists `cassettes/`,
+  `judgments/`, `labels/` and the new modules.
 
 ### Fixed
 

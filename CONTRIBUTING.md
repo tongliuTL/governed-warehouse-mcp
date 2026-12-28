@@ -48,7 +48,8 @@ All three must pass. Type checking is `mypy --strict` over `src/`.
   validation suite knows what the new policy should trip.
 - **A retrieval case:** add it to the dev set (`retrieval_cases.yaml`). Keep the held-out set
   for reporting; do not tune against it. Queries the live agent sent go to the real set through
-  `gwm-eval harvest`, never by hand (see [docs/evals.md](docs/evals.md#real-queries)).
+  `gwm-eval harvest`, never by hand (see [docs/evals.md](docs/evals.md#real-queries)). Rows
+  whose labels no person has reviewed stay in `retrieval_real_draft.yaml`, which is never gated.
 
 ## The regression baseline
 

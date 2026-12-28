@@ -129,7 +129,9 @@ The SDK accepts any `httpx` transport, so the offline modes swap only that layer
 above it, including SSE parsing, the agent loop, MCP and the warehouse, runs for real in CI.
 A cassette stores response streams plus a fingerprint of each request: model, system prompt,
 tool schemas and turn count. Replay fails when the fingerprints drift, which turns a silent
-behaviour change into a red CI run.
+behaviour change into a red CI run. Tool descriptions pass through `inspect.cleandoc`, because
+Python 3.13 strips docstring indentation at compile time and earlier versions do not; without
+it, the same recordings would replay on one version and drift on another.
 
 ### Deterministic graders that are themselves tested
 
